@@ -227,13 +227,17 @@ select_chapters() {
   while IFS= read -r ch; do
     [ -n "$ch" ] || continue
     matched=0
-    local old_ifs=$IFS; IFS=','
+    # Unquoted expansion splits, but it also globs: a chapter argument
+    # containing * would be matched against the current directory first.
+    local old_ifs=$IFS reglob=0; IFS=','
+    case $- in *f*) : ;; *) reglob=1; set -f ;; esac
     for pattern in $wanted; do
       pattern=$(printf '%s' "$pattern" | tr -d '[:space:]')
       [ -n "$pattern" ] || continue
       case "$ch" in "$pattern"|"$pattern"-*) matched=1 ;; esac
     done
     IFS=$old_ifs
+    [ "$reglob" -eq 1 ] && set +f
     if [ "$matched" -eq 1 ]; then printf '%s\n' "$ch"; any=1; fi
   done <<< "$ALL_CHAPTERS"
   [ "$any" -eq 1 ] || die "no chapter matches '$wanted'. Available: $(printf '%s' "$ALL_CHAPTERS" | tr '\n' ' ')"

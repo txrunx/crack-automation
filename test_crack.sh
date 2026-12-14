@@ -135,6 +135,13 @@ out=$("${BASE[@]}" --list --chapters ch77 "$WORK/target-repo" 2>&1); rc=$?
 check "an unmatched --chapters is an error, not an empty run" "$([ $rc -eq 1 ] && echo 0 || echo 1)"
 check "   and lists what is available" "$(printf '%s' "$out" | grep -q 'ch03-workflow' && echo 0 || echo 1)"
 
+# Same class of bug as the pattern globbing in the sibling script: an
+# unquoted split also globs, so a chapter argument with * must not be matched
+# against whatever is in the current directory.
+sel=$( cd "$HERE" && "${BASE[@]}" --list --chapters 'ch0*' "$WORK/target-repo" 2>&1 )
+check "a chapter argument with * is not expanded against the local directory" \
+  "$(printf '%s' "$sel" | grep -q 'crack.sh' && echo 1 || echo 0)" "got: $(printf '%s' "$sel" | tr '\n' ' ')"
+
 printf '\n%s-- preflight --%s\n' "$D" "$O"
 
 out=$(env -u LLM_PROVIDER -u ANTHROPIC_API_KEY -u OPENAI_API_KEY -u GEMINI_API_KEY \

@@ -109,6 +109,10 @@ anything unless the dependencies are already installed.
   sorted last, so stopping early and not stopping early produced identical
   results. With a chapter that sorts first, the test tells them apart: 1
   chapter row with the flag, 5 without.
+- **A chapter argument could be glob-expanded against the current directory.**
+  Splitting the comma list uses an unquoted expansion, which also globs, so
+  `--chapters 'ch0*'` was matched against local filenames first. Found in the
+  sibling script against a real target and fixed in both.
 - **One test asserted a path form, not a behaviour**, and broke under Git
   Bash's POSIX-to-Windows path rewriting while the script was working fine.
 
