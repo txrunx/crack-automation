@@ -68,8 +68,9 @@ ${C_BLD}USAGE${C_OFF}
     $PROGRAM [options] <repo-url-or-path>
 
 ${C_BLD}ARGUMENTS${C_OFF}
-    <repo-url-or-path>   A git URL to clone, or a directory already on disk.
-                         A directory is used in place and never written to.
+    <repo-url-or-path>   A git URL, 'owner/name', or a directory already on
+                         disk. A directory is used in place and never
+                         written to.
 
 ${C_BLD}OPTIONS${C_OFF}
     -b, --book DIR       Checkout of $CRACK_BOOK_REPO.
@@ -284,10 +285,25 @@ fi
 # ---------------------------------------------------------------------------
 # Resolve the target repository.
 # ---------------------------------------------------------------------------
+# A target that exists as a directory is used in place; anything else is
+# remote. Checking the filesystem FIRST means a directory literally named
+# 'owner/name' still wins, and it keeps this in step with the sibling
+# pocketflow-automation script, which accepts the same forms.
 is_url() {
+  [ -d "$1" ] && return 1
   case "$1" in
     *://*|git@*:*|*.git) return 0 ;;
+    */*)                 return 0 ;;   # owner/name
     *) return 1 ;;
+  esac
+}
+
+# 'owner/name' is expanded to a GitHub URL; everything else is passed through.
+normalise_repo() {
+  case "$1" in
+    *://*|git@*:*) printf '%s' "$1" ;;
+    */*)           printf 'https://github.com/%s' "${1%.git}" ;;
+    *)             printf '%s' "$1" ;;
   esac
 }
 
@@ -305,15 +321,16 @@ if is_url "$TARGET"; then
   if [ -d "$REPO_PATH/.git" ]; then
     dbg "repo            reusing $REPO_PATH"
   elif [ "$DRY_RUN" -eq 1 ]; then
-    info "would clone $TARGET into $REPO_PATH"
+    info "would clone $(normalise_repo "$TARGET") into $REPO_PATH"
   else
-    info "cloning $TARGET"
+    url=$(normalise_repo "$TARGET")
+    info "cloning $url"
     mkdir -p "$(dirname "$REPO_PATH")"
     if [ "$CRACK_CLONE_DEPTH" -gt 0 ]; then
       warn "cloning at depth $CRACK_CLONE_DEPTH -- any git-history chapter will see a truncated past"
-      git clone --quiet --depth "$CRACK_CLONE_DEPTH" "$TARGET" "$REPO_PATH" || die "clone failed"
+      git clone --quiet --depth "$CRACK_CLONE_DEPTH" "$url" "$REPO_PATH" || die "clone failed"
     else
-      git clone --quiet "$TARGET" "$REPO_PATH" || die "clone failed"
+      git clone --quiet "$url" "$REPO_PATH" || die "clone failed"
     fi
   fi
 else

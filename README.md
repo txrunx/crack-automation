@@ -42,7 +42,7 @@ overridable with `CRACK_BOOK_REPO`.
 
 ## Use
 
-    ./crack.sh https://github.com/karpathy/micrograd        # everything
+    ./crack.sh karpathy/micrograd                           # everything
     ./crack.sh --chapters ch05,ch09 --jobs 2 ~/code/my-app  # two chapters
     ./crack.sh --list ~/code/my-app                         # what would run
     ./crack.sh --dry-run https://github.com/foo/bar         # no API calls

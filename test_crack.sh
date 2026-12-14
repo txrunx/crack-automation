@@ -149,6 +149,16 @@ check "   and is not replaced by a matching local filename" \
   "$([ "$sel" = "ch03-workflow" ] && echo 0 || echo 1)" "got: $(printf '%s' "$sel" | tr '\n' ' ')"
 rm -f "$WORK/book/ch03-decoy"
 
+# The sibling script accepts owner/name; this one used to reject it, and
+# --list hid that by exiting before the target was ever resolved.
+out=$("${BASE[@]}" --dry-run --out "$WORK/o-shorthand" owner/name 2>&1); rc=$?
+check "'owner/name' is accepted and expanded to a GitHub URL" \
+  "$([ $rc -eq 0 ] && printf '%s' "$out" | grep -q 'https://github.com/owner/name' && echo 0 || echo 1)" \
+  "exit $rc: $(printf '%s' "$out" | head -2 | tr '\n' ' ')"
+out=$("${BASE[@]}" --dry-run --out "$WORK/o-dirwins" "$WORK/target-repo" 2>&1)
+check "   a real directory still wins over URL expansion" \
+  "$(printf '%s' "$out" | grep -q 'would clone' && echo 1 || echo 0)" "$(printf '%s' "$out" | head -2 | tr '\n' ' ')"
+
 printf '\n%s-- preflight --%s\n' "$D" "$O"
 
 out=$(env -u LLM_PROVIDER -u ANTHROPIC_API_KEY -u OPENAI_API_KEY -u GEMINI_API_KEY \
