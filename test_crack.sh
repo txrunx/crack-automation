@@ -135,12 +135,19 @@ out=$("${BASE[@]}" --list --chapters ch77 "$WORK/target-repo" 2>&1); rc=$?
 check "an unmatched --chapters is an error, not an empty run" "$([ $rc -eq 1 ] && echo 0 || echo 1)"
 check "   and lists what is available" "$(printf '%s' "$out" | grep -q 'ch03-workflow' && echo 0 || echo 1)"
 
-# Same class of bug as the pattern globbing in the sibling script: an
-# unquoted split also globs, so a chapter argument with * must not be matched
-# against whatever is in the current directory.
-sel=$( cd "$HERE" && "${BASE[@]}" --list --chapters 'ch0*' "$WORK/target-repo" 2>&1 )
-check "a chapter argument with * is not expanded against the local directory" \
-  "$(printf '%s' "$sel" | grep -q 'crack.sh' && echo 1 || echo 0)" "got: $(printf '%s' "$sel" | tr '\n' ' ')"
+sel=$( cd "$HERE" && "${BASE[@]}" --list --chapters 'ch0*' "$WORK/target-repo" 2>/dev/null )
+n=$(printf '%s\n' "$sel" | grep -c . || echo 0)
+check "a wildcard selects every chapter it matches" \
+  "$([ "$n" -eq 3 ] && echo 0 || echo 1)" "got $n: $(printf '%s' "$sel" | tr '\n' ' ')"
+
+# An unquoted split also globs, so a chapter argument with * must not be
+# replaced by a local filename. Run from a directory that holds a file the
+# pattern would match, and check the chapter -- not the file -- comes back.
+: > "$WORK/book/ch03-decoy"
+sel=$( cd "$WORK/book" && "${BASE[@]}" --list --chapters 'ch03*' "$WORK/target-repo" 2>/dev/null )
+check "   and is not replaced by a matching local filename" \
+  "$([ "$sel" = "ch03-workflow" ] && echo 0 || echo 1)" "got: $(printf '%s' "$sel" | tr '\n' ' ')"
+rm -f "$WORK/book/ch03-decoy"
 
 printf '\n%s-- preflight --%s\n' "$D" "$O"
 

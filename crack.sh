@@ -75,8 +75,9 @@ ${C_BLD}OPTIONS${C_OFF}
     -b, --book DIR       Checkout of $CRACK_BOOK_REPO.
                          Cloned into a cache directory when not given.
     -o, --out DIR        Output root.          [./crack-output/<repo-name>]
-    -c, --chapters LIST  Comma-separated chapter ids, or a prefix such as
-                         'ch05'. Default: every chapter discovered.
+    -c, --chapters LIST  Comma-separated chapter ids. A bare prefix ('ch05')
+                         or a wildcard ('ch0*') both work.
+                         Default: every chapter discovered.
     -j, --jobs N         Chapters to run at once.                  [$CRACK_JOBS]
     -t, --timeout SEC    Kill a chapter after SEC seconds. 0 = none. [$CRACK_TIMEOUT]
     -d, --depth N        Clone depth. 0 = full history.       [$CRACK_CLONE_DEPTH]
@@ -234,7 +235,12 @@ select_chapters() {
     for pattern in $wanted; do
       pattern=$(printf '%s' "$pattern" | tr -d '[:space:]')
       [ -n "$pattern" ] || continue
-      case "$ch" in "$pattern"|"$pattern"-*) matched=1 ;; esac
+      # Unquoted, so a wildcard in the argument works: 'ch0*' matches
+      # ch03-workflow. Quoting these would make the pattern literal, which is
+      # why --chapters 'ch0*' used to match nothing and report no such chapter.
+      # set -f above stops the SHELL globbing $wanted against the filesystem;
+      # it does not affect case matching, which is what we want here.
+      case "$ch" in $pattern|$pattern-*) matched=1 ;; esac
     done
     IFS=$old_ifs
     [ "$reglob" -eq 1 ] && set +f
