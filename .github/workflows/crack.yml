@@ -1,0 +1,172 @@
+name: Crack a codebase
+
+# Three ways in, all driven by the same script:
+#   - by hand, against any repository, from the Actions tab
+#   - on a schedule, against whatever REPOS_TO_CRACK holds
+#   - from another workflow, via workflow_call
+#
+# Nothing about the target, the chapters, the provider or the model is written
+# into this file. The only literal is the fallback schedule.
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: "Repository to analyse (git URL, or owner/name)"
+        required: true
+        type: string
+      chapters:
+        description: "Chapters, comma-separated. Empty = every chapter."
+        required: false
+        type: string
+      jobs:
+        description: "Chapters to run at once"
+        required: false
+        default: "2"
+        type: string
+      no_cache:
+        description: "Ignore the on-disk LLM cache"
+        required: false
+        default: false
+        type: boolean
+  schedule:
+    # Override by setting the REPOS_TO_CRACK repository variable; with it unset
+    # the scheduled run has nothing to do and exits early rather than guessing.
+    - cron: "0 3 * * 1"
+  workflow_call:
+    inputs:
+      repo:
+        required: true
+        type: string
+      chapters:
+        required: false
+        type: string
+    secrets:
+      LLM_API_KEY:
+        required: true
+
+concurrency:
+  # One run per target, so a re-dispatch supersedes an in-flight run instead of
+  # racing it for the same cache.
+  group: crack-${{ inputs.repo || github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      targets: ${{ steps.pick.outputs.targets }}
+    steps:
+      - id: pick
+        shell: bash
+        env:
+          INPUT_REPO: ${{ inputs.repo }}
+          SCHEDULED: ${{ vars.REPOS_TO_CRACK }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_REPO:-}" ]; then
+            raw=$INPUT_REPO
+          elif [ -n "${SCHEDULED:-}" ]; then
+            raw=$SCHEDULED
+          else
+            echo "::notice::No repository given and the REPOS_TO_CRACK variable is unset; nothing to do."
+            echo 'targets=[]' >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # Accept 'owner/name', a full URL, or a comma/newline separated list.
+          targets=$(printf '%s' "$raw" | tr ',\n' '  ' | xargs -n1 2>/dev/null | while read -r r; do
+            [ -n "$r" ] || continue
+            case "$r" in
+              *://*|git@*) printf '%s\n' "$r" ;;
+              */*)         printf 'https://github.com/%s\n' "$r" ;;
+              *)           echo "::warning::skipping unrecognised target '$r'" >&2 ;;
+            esac
+          done | jq -R . | jq -sc .)
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+          echo "Resolved: $targets"
+
+  crack:
+    needs: resolve
+    if: needs.resolve.outputs.targets != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.resolve.outputs.targets) }}
+    steps:
+      - name: Check out the automation
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: ".python-version"
+        continue-on-error: true
+        id: pinned_python
+
+      - uses: actions/setup-python@v5
+        if: steps.pinned_python.outcome != 'success'
+        with:
+          python-version: "3.x"
+
+      - name: Name this target
+        id: name
+        shell: bash
+        run: |
+          n=${{ matrix.target }}; n=${n%/}; n=${n%.git}; n=${n##*[/:]}
+          echo "slug=$n" >> "$GITHUB_OUTPUT"
+
+      # The book repo and the LLM response cache both survive between runs, so a
+      # re-run of the same target costs nothing at the provider.
+      - name: Restore the book checkout and the LLM cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/crack-any-codebase/book
+            ~/.cache/crack-any-codebase/book/utils/.cache
+          key: crack-book-${{ hashFiles('.github/workflows/crack.yml') }}-${{ steps.name.outputs.slug }}
+          restore-keys: |
+            crack-book-${{ hashFiles('.github/workflows/crack.yml') }}-
+            crack-book-
+
+      - name: Run the chapters
+        shell: bash
+        env:
+          # Whichever of these the repository actually holds is the one the book
+          # will use. None is named by the script.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY || secrets.LLM_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LLM_PROVIDER: ${{ vars.LLM_PROVIDER }}
+          ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          CRACK_CHAPTERS: ${{ inputs.chapters }}
+          CRACK_JOBS: ${{ inputs.jobs || '2' }}
+          CRACK_TIMEOUT: "1800"
+          NO_COLOR: "1"
+        run: |
+          chmod +x ./crack.sh
+          ./crack.sh \
+            ${{ inputs.no_cache && '--no-cache' || '' }} \
+            --out "out/${{ steps.name.outputs.slug }}" \
+            "${{ matrix.target }}"
+
+      - name: Put the summary on the run page
+        if: always()
+        shell: bash
+        run: |
+          f="out/${{ steps.name.outputs.slug }}/SUMMARY.md"
+          if [ -f "$f" ]; then cat "$f" >> "$GITHUB_STEP_SUMMARY"
+          else echo "No summary was produced; the run failed before any chapter started." >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Upload the output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crack-${{ steps.name.outputs.slug }}
+          path: out/${{ steps.name.outputs.slug }}
+          if-no-files-found: warn
+          retention-days: 30

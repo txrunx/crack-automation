@@ -1,0 +1,13 @@
+# Output of a run
+crack-output/
+out/
+
+# Virtualenv the script creates inside a book checkout
+.venv/
+
+# The book's own LLM response cache, if a checkout ends up nested here
+utils/.cache/
+
+__pycache__/
+*.pyc
+.DS_Store
