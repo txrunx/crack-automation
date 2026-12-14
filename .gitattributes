@@ -1,0 +1,7 @@
+# crack.sh runs on the GitHub Actions Ubuntu runner. A shell script checked out
+# with CRLF fails there with "bad interpreter: /bin/bash^M", and whether that
+# happens depends on each clone's core.autocrlf. Pin it instead of hoping.
+* text=auto eol=lf
+*.sh text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
